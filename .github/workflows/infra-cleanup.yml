@@ -1,0 +1,29 @@
+name: Daily Infrastructure Cleanup
+on:
+  schedule:
+    - cron: '0 23 * * *'  # Ежедневно в 23:00
+  workflow_dispatch:       # Ручной запуск
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+      
+      - name: Configure AWS
+        uses: aws-actions/configure-aws-credentials@v2
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+      
+      - name: Run cleanup
+        run: |
+          echo "Starting cleanup at $(date)"
+          chmod +x ./scripts/cleanup-resources.sh
+          ./scripts/cleanup-resources.sh
+          
+      - name: Send notification
+        run: |
+          echo "✅ Cleanup completed successfully!"
