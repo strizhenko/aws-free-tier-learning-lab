@@ -1,3 +1,7 @@
+![GitHub last commit](https://img.shields.io/github/last-commit/strizhenko/aws-free-tier-learning-lab)
+![GitHub repo size](https://img.shields.io/github/repo-size/strizhenko/aws-free-tier-learning-lab)
+![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/strizhenko/aws-free-tier-learning-lab/infra-cleanup.yml)
+
 # AWS Free Tier Learning Lab 🚀
 
 ![AWS Architecture](https://img.shields.io/badge/AWS-Learning%20Lab-orange)
