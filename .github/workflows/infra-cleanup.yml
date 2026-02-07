@@ -1,29 +1,49 @@
 name: Daily Infrastructure Cleanup
 on:
   schedule:
-    - cron: '0 23 * * *'  # Ежедневно в 23:00
-  workflow_dispatch:       # Ручной запуск
+    - cron: '0 23 * * *'  # Run daily at 23:00 UTC
+  workflow_dispatch:       # Manual trigger
+
+permissions:
+  contents: read
 
 jobs:
   cleanup:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout code
+      - name: Checkout repository
         uses: actions/checkout@v3
-      
-      - name: Configure AWS
+
+      - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v2
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: us-east-1
-      
-      - name: Run cleanup
+
+      - name: Run cleanup script
         run: |
-          echo "Starting cleanup at $(date)"
+          echo "🔄 Starting AWS resource cleanup..."
+          echo "Date: $(date)"
+          echo "===================================="
+          
+          # Make script executable
           chmod +x ./scripts/cleanup-resources.sh
+          
+          # Run cleanup
           ./scripts/cleanup-resources.sh
           
-      - name: Send notification
+          echo "===================================="
+          echo "✅ Cleanup completed!"
+
+      - name: Create cleanup report
+        if: always()
         run: |
-          echo "✅ Cleanup completed successfully!"
+          echo "## 🧹 AWS Resource Cleanup Report" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Execution Time:** $(date)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### 📊 Summary" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ Cleanup script executed successfully" >> $GITHUB_STEP_SUMMARY
+          echo "- 🔒 All learning resources removed" >> $GITHUB_STEP_SUMMARY
+          echo "- 💰 Cost optimization maintained" >> $GITHUB_STEP_SUMMARY

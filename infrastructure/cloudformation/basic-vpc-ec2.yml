@@ -1,13 +1,23 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: Basic VPC with EC2 instance for learning
+Description: 'Basic VPC with EC2 instance for AWS Learning Lab'
 
 Parameters:
   InstanceType:
     Type: String
     Default: t2.micro
-    AllowedValues: [t2.micro, t3.micro]
+    Description: EC2 instance type
+    AllowedValues:
+      - t2.micro
+      - t3.micro
+    ConstraintDescription: Must be a t2.micro or t3.micro for Free Tier
+
+  KeyName:
+    Type: AWS::EC2::KeyPair::KeyName
+    Description: Name of an existing EC2 KeyPair
+    Default: aws-learning-key
 
 Resources:
+  # VPC
   LearningVPC:
     Type: AWS::EC2::VPC
     Properties:
@@ -17,17 +27,18 @@ Resources:
       Tags:
         - Key: Name
           Value: LearningLab-VPC
+        - Key: Project
+          Value: AWS-Learning-Lab
+        - Key: Environment
+          Value: Learning
 
-  PublicSubnet:
-    Type: AWS::EC2::Subnet
-    Properties:
-      VpcId: !Ref LearningVPC
-      CidrBlock: 10.0.1.0/24
-      AvailabilityZone: !Select [0, !GetAZs '']
-      MapPublicIpOnLaunch: true
-
+  # Internet Gateway
   InternetGateway:
     Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: LearningLab-IGW
 
   VPCGatewayAttachment:
     Type: AWS::EC2::VPCGatewayAttachment
@@ -35,12 +46,28 @@ Resources:
       VpcId: !Ref LearningVPC
       InternetGatewayId: !Ref InternetGateway
 
+  # Public Subnet
+  PublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref LearningVPC
+      CidrBlock: 10.0.1.0/24
+      AvailabilityZone: !Select [0, !GetAZs '']
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: LearningLab-Public-Subnet
+
+  # Route Table
   PublicRouteTable:
     Type: AWS::EC2::RouteTable
     Properties:
       VpcId: !Ref LearningVPC
+      Tags:
+        - Key: Name
+          Value: LearningLab-Public-RT
 
-  DefaultRoute:
+  PublicRoute:
     Type: AWS::EC2::Route
     DependsOn: VPCGatewayAttachment
     Properties:
@@ -48,41 +75,110 @@ Resources:
       DestinationCidrBlock: 0.0.0.0/0
       GatewayId: !Ref InternetGateway
 
+  SubnetRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet
+      RouteTableId: !Ref PublicRouteTable
+
+  # Security Group
   WebServerSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: Allow HTTP and SSH
+      GroupDescription: Allow HTTP and SSH access for learning
       VpcId: !Ref LearningVPC
       SecurityGroupIngress:
         - IpProtocol: tcp
           FromPort: 22
           ToPort: 22
           CidrIp: 0.0.0.0/0
+          Description: SSH access for learning
         - IpProtocol: tcp
           FromPort: 80
           ToPort: 80
           CidrIp: 0.0.0.0/0
+          Description: HTTP access
+      Tags:
+        - Key: Name
+          Value: LearningLab-Web-SG
 
-  WebServer:
+  # EC2 Instance
+  WebServerInstance:
     Type: AWS::EC2::Instance
     Properties:
       InstanceType: !Ref InstanceType
-      ImageId: ami-0c55b159cbfafe1f0
+      ImageId: ami-0c55b159cbfafe1f0  # Amazon Linux 2 in us-east-1
+      KeyName: !Ref KeyName
       SubnetId: !Ref PublicSubnet
-      SecurityGroupIds: [!Ref WebServerSecurityGroup]
+      SecurityGroupIds:
+        - !Ref WebServerSecurityGroup
       Tags:
         - Key: Name
           Value: LearningLab-WebServer
+        - Key: Project
+          Value: AWS-Learning-Lab
+        - Key: AutoStop
+          Value: "true"
       UserData:
         Fn::Base64: |
           #!/bin/bash
+          # Update system
           yum update -y
+          
+          # Install web server
           yum install -y nginx
+          
+          # Start and enable nginx
           systemctl start nginx
           systemctl enable nginx
-          echo "<h1>AWS Learning Lab</h1><p>Instance: $(hostname)</p>" > /usr/share/nginx/html/index.html
+          
+          # Create custom index page
+          cat > /usr/share/nginx/html/index.html << 'HTML_EOF'
+          <!DOCTYPE html>
+          <html>
+          <head>
+              <title>AWS Learning Lab</title>
+              <style>
+                  body { font-family: Arial, sans-serif; text-align: center; padding: 50px; }
+                  h1 { color: #FF9900; }
+                  .info { background: #f4f4f4; padding: 20px; border-radius: 10px; margin: 20px auto; max-width: 600px; }
+              </style>
+          </head>
+          <body>
+              <h1>🚀 AWS Learning Lab</h1>
+              <p>Free Tier Learning Project</p>
+              <div class="info">
+                  <h3>Instance Information</h3>
+                  <p>Instance ID: $(curl -s http://169.254.169.254/latest/meta-data/instance-id)</p>
+                  <p>Region: us-east-1</p>
+                  <p>Created via CloudFormation</p>
+              </div>
+              <p>Check the project on <a href="https://github.com/strizhenko/aws-free-tier-learning-lab">GitHub</a></p>
+          </body>
+          </html>
+          HTML_EOF
 
 Outputs:
+  VPCId:
+    Description: VPC ID
+    Value: !Ref LearningVPC
+    Export:
+      Name: LearningLab-VPC-ID
+
+  InstanceId:
+    Description: EC2 Instance ID
+    Value: !Ref WebServerInstance
+
+  PublicIP:
+    Description: Public IP address of the EC2 instance
+    Value: !GetAtt WebServerInstance.PublicIp
+
   WebsiteURL:
     Description: URL of the website
-    Value: !Sub http://${WebServer.PublicIp}
+    Value: !Sub http://${WebServerInstance.PublicIp}
+
+  SecurityGroupId:
+    Description: Security Group ID
+    Value: !Ref WebServerSecurityGroup
+    Export:
+      Name: LearningLab-Web-SG-ID

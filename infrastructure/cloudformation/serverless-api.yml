@@ -1,0 +1,184 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Serverless API with Lambda and API Gateway
+
+Parameters:
+  Environment:
+    Type: String
+    Default: learning
+    AllowedValues: [learning, test]
+
+Resources:
+  # DynamoDB Table
+  LearningTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub LearningLabTable-${Environment}
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+        - AttributeName: timestamp
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: TimestampIndex
+          KeySchema:
+            - AttributeName: timestamp
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+      Tags:
+        - Key: Name
+          Value: !Sub LearningLab-Table-${Environment}
+        - Key: Environment
+          Value: !Ref Environment
+
+  # IAM Role for Lambda
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: LambdaDynamoDBPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:GetItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                  - dynamodb:Scan
+                  - dynamodb:Query
+                Resource: !GetAtt LearningTable.Arn
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: arn:aws:logs:*:*:*
+      Tags:
+        - Key: Name
+          Value: !Sub Lambda-Execution-Role-${Environment}
+
+  # Lambda Function
+  HelloLambdaFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub hello-world-${Environment}
+      Runtime: python3.9
+      Handler: index.handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Code:
+        ZipFile: |
+          import json
+          import boto3
+          from datetime import datetime
+          
+          dynamodb = boto3.resource('dynamodb')
+          
+          def handler(event, context):
+              table = dynamodb.Table('LearningLabTable-learning')
+              
+              # Log the request
+              item = {
+                  'id': context.aws_request_id,
+                  'timestamp': datetime.now().isoformat(),
+                  'path': event.get('path', '/'),
+                  'httpMethod': event.get('httpMethod', 'GET'),
+                  'userAgent': event.get('headers', {}).get('User-Agent', 'Unknown'),
+                  'sourceIp': event.get('headers', {}).get('X-Forwarded-For', 'Unknown')
+              }
+              
+              table.put_item(Item=item)
+              
+              # Return response
+              return {
+                  'statusCode': 200,
+                  'headers': {
+                      'Content-Type': 'application/json',
+                      'Access-Control-Allow-Origin': '*'
+                  },
+                  'body': json.dumps({
+                      'message': 'Hello from AWS Learning Lab!',
+                      'requestId': context.aws_request_id,
+                      'timestamp': datetime.now().isoformat(),
+                      'environment': 'learning',
+                      'tableItems': table.scan()['Count']
+                  })
+              }
+      Timeout: 10
+      MemorySize: 128
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref LearningTable
+          ENVIRONMENT: !Ref Environment
+      Tags:
+        - Key: Name
+          Value: !Sub Hello-Lambda-${Environment}
+
+  # API Gateway
+  LearningApiGateway:
+    Type: AWS::ApiGateway::RestApi
+    Properties:
+      Name: !Sub LearningLab-API-${Environment}
+      Description: API Gateway for AWS Learning Lab
+      EndpointConfiguration:
+        Types:
+          - REGIONAL
+
+  ApiRootMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref LearningApiGateway
+      ResourceId: !GetAtt LearningApiGateway.RootResourceId
+      HttpMethod: GET
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${HelloLambdaFunction.Arn}/invocations
+
+  ApiDeployment:
+    Type: AWS::ApiGateway::Deployment
+    DependsOn: ApiRootMethod
+    Properties:
+      RestApiId: !Ref LearningApiGateway
+      StageName: !Ref Environment
+
+  # Lambda Permission for API Gateway
+  LambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !GetAtt HelloLambdaFunction.Arn
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${LearningApiGateway}/*/GET/
+
+Outputs:
+  ApiEndpoint:
+    Description: API Gateway endpoint URL
+    Value: !Sub https://${LearningApiGateway}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/
+    Export:
+      Name: !Sub ${AWS::StackName}-API-Endpoint
+
+  LambdaFunctionArn:
+    Description: Lambda function ARN
+    Value: !GetAtt HelloLambdaFunction.Arn
+    Export:
+      Name: !Sub ${AWS::StackName}-Lambda-ARN
+
+  DynamoDBTableName:
+    Description: DynamoDB table name
+    Value: !Ref LearningTable
+    Export:
+      Name: !Sub ${AWS::StackName}-Table-Name
